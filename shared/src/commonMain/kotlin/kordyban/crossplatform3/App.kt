@@ -16,144 +16,147 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kordyban.crossplatform3.di.appModule
 import kordyban.crossplatform3.theme.AppTheme
+import kordyban.crossplatform3.viewmodel.MainAction
+import kordyban.crossplatform3.viewmodel.MainEvent
 import kordyban.crossplatform3.viewmodel.MainViewModel
+import kordyban.crossplatform3.viewmodel.ObserveEvents
+import kotlinx.coroutines.launch
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 
 @Composable
 fun App() {
-  var idText by remember { mutableStateOf("") }
-  var textText by remember { mutableStateOf("") }
-
   KoinApplication(application = {
     modules(appModule)
   }) {
     AppTheme {
       val viewModel: MainViewModel = koinInject()
-      val state by viewModel.state.collectAsState()
+      val state by viewModel.state.collectAsStateWithLifecycle()
+      val snackbarHostState = remember { SnackbarHostState() }
+      val scope = rememberCoroutineScope()
+
+      ObserveEvents(viewModel.events) { event ->
+        when (event) {
+          is MainEvent.ShowError -> {
+            scope.launch {
+              snackbarHostState.showSnackbar(event.message)
+            }
+          }
+        }
+      }
 
       Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
       ) {
-        Column(
-          modifier = Modifier
-            .fillMaxSize()
-            .safeContentPadding()
-            .padding(16.dp)
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Scaffold(
+          snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { padding ->
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .safeContentPadding()
+              .padding(padding)
+              .padding(16.dp)
           ) {
-            Button(onClick = { viewModel.getNotes() }, modifier = Modifier.weight(1f)) {
-              Text("GET")
-            }
-            Button(
-              onClick = {
-                val id = idText.trim().ifEmpty { null }
-                viewModel.createNote(textText.trim(), id)
-              },
-              modifier = Modifier.weight(1f)
-            ) {
-              Text("POST")
-            }
-            Button(
-              onClick = {
-                val id = idText.trim()
-                val text = textText.trim()
-                if (id.isNotEmpty() && text.isNotEmpty()) {
-                  viewModel.updateNote(id, text)
-                }
-              },
-              modifier = Modifier.weight(1f)
-            ) {
-              Text("PUT")
-            }
-            Button(
-              onClick = { viewModel.deleteNote(idText.trim()) },
-              modifier = Modifier.weight(1f)
-            ) {
-              Text("DELETE")
-            }
-          }
-
-          Spacer(Modifier.height(12.dp))
-
-          OutlinedTextField(
-            value = state.address,
-            onValueChange = { viewModel.updateAddress(it) },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Server address") },
-            singleLine = true
-          )
-
-          Spacer(Modifier.height(8.dp))
-
-          OutlinedTextField(
-            value = idText,
-            onValueChange = { idText = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("ID (required for PUT/DELETE, optional for POST)") },
-            singleLine = true
-          )
-
-          Spacer(Modifier.height(8.dp))
-
-          OutlinedTextField(
-            value = textText,
-            onValueChange = { textText = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Text (required for POST/PUT)") },
-            singleLine = false,
-            minLines = 2,
-            maxLines = 4
-          )
-
-          Spacer(Modifier.height(12.dp))
-
-          if (state.isLoading) {
-            Box(
+            Row(
               modifier = Modifier.fillMaxWidth(),
-              contentAlignment = Alignment.Center
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-              CircularProgressIndicator()
+              Button(
+                onClick = { viewModel.onAction(MainAction.GetNotes) },
+                modifier = Modifier.weight(1f)
+              ) {
+                Text("GET")
+              }
+              Button(
+                onClick = { viewModel.onAction(MainAction.CreateNote) },
+                modifier = Modifier.weight(1f)
+              ) {
+                Text("POST")
+              }
+              Button(
+                onClick = { viewModel.onAction(MainAction.UpdateNote) },
+                modifier = Modifier.weight(1f)
+              ) {
+                Text("PUT")
+              }
+              Button(
+                onClick = { viewModel.onAction(MainAction.DeleteNote) },
+                modifier = Modifier.weight(1f)
+              ) {
+                Text("DELETE")
+              }
             }
-          }
 
-          if (state.errorMessage.isNotEmpty()) {
-            Text(
-              text = state.errorMessage,
-              color = MaterialTheme.colorScheme.error,
-              fontFamily = FontFamily.Monospace,
-              modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-            )
-          }
+            Spacer(Modifier.height(12.dp))
 
-          if (state.jsonResponse.isNotEmpty()) {
-            Text(
-              text = prettifyResponse(state.jsonResponse),
-              fontFamily = FontFamily.Monospace,
-              modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+            OutlinedTextField(
+              value = state.address,
+              onValueChange = { viewModel.onAction(MainAction.UpdateAddress(it)) },
+              modifier = Modifier.fillMaxWidth(),
+              placeholder = { Text("Server address") },
+              singleLine = true
             )
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+              value = state.noteId,
+              onValueChange = { viewModel.onAction(MainAction.UpdateNoteId(it)) },
+              modifier = Modifier.fillMaxWidth(),
+              placeholder = { Text("ID (required for PUT/DELETE, optional for POST)") },
+              singleLine = true
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+              value = state.noteText,
+              onValueChange = { viewModel.onAction(MainAction.UpdateNoteText(it)) },
+              modifier = Modifier.fillMaxWidth(),
+              placeholder = { Text("Text (required for POST/PUT)") },
+              singleLine = false,
+              minLines = 2,
+              maxLines = 4
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            if (state.isLoading) {
+              Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+              ) {
+                CircularProgressIndicator()
+              }
+            }
+
+            if (state.jsonResponse.isNotEmpty()) {
+              Text(
+                text = prettifyResponse(state.jsonResponse),
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .verticalScroll(rememberScrollState())
+              )
+            }
           }
         }
       }
